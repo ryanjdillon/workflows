@@ -35,6 +35,13 @@ on:
         description: Set false to build only — useful for validating a pull request.
         default: true
         type: boolean
+      runs-on:
+        description: >-
+          The runner label of the job. Keep a GitHub-hosted runner: the build
+          needs a Docker daemon, and a self-hosted runner in Kubernetes has
+          one only in a privileged pod.
+        default: ubuntu-latest
+        type: string
     outputs:
       digest:
         description: Image digest. This is what a deployment should pin; tags move, digests do not.
@@ -45,7 +52,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runs-on }}
     permissions:
       contents: read
       packages: write

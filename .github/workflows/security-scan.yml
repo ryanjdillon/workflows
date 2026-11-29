@@ -1,20 +1,22 @@
 name: security scan
 
-# Reusable security scan: Betterleaks finds secrets, and Semgrep CE does
-# static analysis. Both tools run in one job, because each job is billed at
-# least one minute.
+# Reusable security scan: Betterleaks finds secrets, and Opengrep does
+# static analysis with the Semgrep rules. Both tools run in one job, because
+# each job is billed at least one minute.
 #
 # The scan depends on the event of the caller:
-# - pull_request: Betterleaks scans only the commits of the PR, and Semgrep
+# - pull_request: Betterleaks scans only the commits of the PR, and Opengrep
 #   reports only the new findings in the changed files (--baseline-commit).
 # - any other event (schedule, workflow_dispatch): Betterleaks scans the
 #   history of all the branches and tags, because a secret on a stale branch
-#   is also a leak. Semgrep scans the full tree of the checked-out commit.
+#   is also a leak. Opengrep scans the full tree of the checked-out commit.
 #   The full history of a large repo takes seconds, so the tree-only mode of
 #   Betterleaks is not necessary.
 #
-# A Betterleaks finding fails the job. A Semgrep finding fails the job only
-# when the caller sets semgrep-fail-on-findings.
+# A Betterleaks finding fails the job. An Opengrep finding fails the job only
+# when the caller sets semgrep-fail-on-findings. The inputs keep the name
+# "semgrep", because a caller that pins this workflow uses these names, and
+# the rules are still semgrep/semgrep-rules.
 #
 # The job log and the summary show only the rule, the file and the line of a
 # finding, never the matched text. The reports stay in RUNNER_TEMP, and are
@@ -27,7 +29,8 @@ on:
     inputs:
       semgrep-rules:
         description: >-
-          Directories of semgrep/semgrep-rules to run, one on each line.
+          Directories of semgrep/semgrep-rules for Opengrep to run, one on
+          each line.
           generic/secrets is not in the default, because Betterleaks finds
           secrets.
         type: string
@@ -45,7 +48,7 @@ on:
           generic/dockerfile
           generic/nginx
       semgrep-fail-on-findings:
-        description: Fail the job when Semgrep has a finding.
+        description: Fail the job when Opengrep has a finding.
         type: boolean
         default: false
       betterleaks-config:
@@ -58,6 +61,13 @@ on:
         description: Cancel the job after this time.
         type: number
         default: 15
+      runs-on:
+        description: >-
+          The runner label of the job, for example the name of a self-hosted
+          runner scale set. The runner must be Linux on x64 or arm64, with
+          git, curl and jq.
+        type: string
+        default: ubuntu-latest
 
 permissions:
   contents: read
@@ -65,7 +75,7 @@ permissions:
 jobs:
   scan:
     name: security scan
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runs-on }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
@@ -80,14 +90,31 @@ jobs:
       #  --certificate-oidc-issuer https://token.actions.githubusercontent.com
       #  --certificate-identity
       #  https://github.com/betterleaks/betterleaks/.github/workflows/release.yml@refs/tags/vX.Y.Z
-      #  checksums.txt`, then copy the line of the linux_x64 archive.
+      #  checksums.txt`, then copy the lines of the linux_x64 and the
+      # linux_arm64 archives.
       BETTERLEAKS_VERSION: 1.10.1
-      BETTERLEAKS_SHA256: c174b42d7aa60caf58c0c3e555c0e4bed01fe6b0d99a412bce777b5af4ce913e
-      # Semgrep CE is LGPL-2.1 (github.com/semgrep/semgrep). This digest is
-      # the multi-platform index of semgrep/semgrep:1.185.0 on Docker Hub,
-      # from `docker buildx imagetools inspect`. 1.185.0 was released
-      # 2026-11-10.
-      SEMGREP_IMAGE: semgrep/semgrep@sha256:67518c174185a2043fdbed16c70631b79209499b3671178e7194379b48295a0d # 1.185.0
+      BETTERLEAKS_SHA256_X64: c174b42d7aa60caf58c0c3e555c0e4bed01fe6b0d99a412bce777b5af4ce913e
+      BETTERLEAKS_SHA256_ARM64: 62a63199f9f61a6b5e5a6f58f048493db20fbc8c770014f4d903a4d97886e1bf
+      # Opengrep is LGPL-2.1 (github.com/opengrep/opengrep, LICENSE). It is
+      # a fork of Semgrep 1.100.0, and runs the Semgrep rules. v2.0.0 was
+      # released 2026-11-13. Each release asset is one static binary, with a
+      # Sigstore signature (.sig) and certificate (.cert). The SHA-256 values
+      # are from a download of opengrep_linux_x86 and opengrep_linux_aarch64
+      # on 2026-11-29. They are the same as the digests that the GitHub
+      # release API shows for these assets, and the signatures were valid.
+      OPENGREP_VERSION: 2.0.0
+      OPENGREP_SHA256_X64: 37e93f4da5fd04a18c5c1febbdd12f7e98dfccd4d0c9cf2593bcb25eeb462da0
+      OPENGREP_SHA256_ARM64: 6257b65423a744b704af2ff9beeb8f222c2f6925236af386b56b031d4c06d6d8
+      # The install.sh of opengrep v2.0.0 verifies a binary with the OIDC
+      # issuer of GitHub Actions and an identity that matches
+      # "https://github.com/opengrep/opengrep.+". The certificates of v2.0.0
+      # have the identity below, which is in that pattern. An exact
+      # identity also rejects a binary that another workflow of the repo
+      # signed. To move the version, read the identity of the new .cert
+      # (`base64 -d <file>.cert | openssl x509 -noout -ext subjectAltName`),
+      # and make sure that it is a release workflow of opengrep/opengrep.
+      OPENGREP_CERT_IDENTITY: https://github.com/opengrep/opengrep/.github/workflows/rolling-release.yml@refs/heads/main
+      OPENGREP_CERT_ISSUER: https://token.actions.githubusercontent.com
     steps:
       # A PR scans the head of the PR, not the merge commit, so that the
       # range base..head has only the commits of the PR.
@@ -97,7 +124,7 @@ jobs:
           path: src
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           # Both scans read the history: Betterleaks for the commits, and
-          # Semgrep for the baseline commit. fetch-depth 0 also fetches all
+          # Opengrep for the baseline commit. fetch-depth 0 also fetches all
           # the branches and tags, which the full scan of Betterleaks reads.
           fetch-depth: 0
 
@@ -136,15 +163,59 @@ jobs:
             echo "Full scan of $(git rev-parse HEAD)"
           fi
 
+      # The runner can be a self-hosted runner on x64 or arm64. Thus the
+      # install steps select the asset and its SHA-256 from the architecture.
       - name: Install Betterleaks
+        env:
+          ARCH: ${{ runner.arch }}
         run: |
-          archive="betterleaks_${BETTERLEAKS_VERSION}_linux_x64.tar.gz"
+          case "$ARCH" in
+            X64) asset=linux_x64 sha256="$BETTERLEAKS_SHA256_X64" ;;
+            ARM64) asset=linux_arm64 sha256="$BETTERLEAKS_SHA256_ARM64" ;;
+            *) echo "error: no Betterleaks binary for the runner architecture '$ARCH'" >&2; exit 2 ;;
+          esac
+          archive="betterleaks_${BETTERLEAKS_VERSION}_${asset}.tar.gz"
           curl -fsSL -o "$RUNNER_TEMP/$archive" \
             "https://github.com/betterleaks/betterleaks/releases/download/v${BETTERLEAKS_VERSION}/${archive}"
-          echo "${BETTERLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          echo "${sha256}  $RUNNER_TEMP/$archive" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/bin"
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/bin" betterleaks
           "$RUNNER_TEMP/bin/betterleaks" version
+
+      # cosign-installer has the SHA-256 of each cosign binary in the action
+      # itself, and checks the download against it.
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        with:
+          cosign-release: v3.1.4
+
+      # The SHA-256 pins the exact binary. The Sigstore check also shows that
+      # the release workflow of opengrep/opengrep signed it. Thus a wrong pin
+      # in a later change of this file fails. cosign 3 shows that --cert and
+      # --signature are deprecated, but they are the format of these assets.
+      - name: Install Opengrep
+        env:
+          ARCH: ${{ runner.arch }}
+        run: |
+          case "$ARCH" in
+            X64) asset=opengrep_linux_x86 sha256="$OPENGREP_SHA256_X64" ;;
+            ARM64) asset=opengrep_linux_aarch64 sha256="$OPENGREP_SHA256_ARM64" ;;
+            *) echo "error: no Opengrep binary for the runner architecture '$ARCH'" >&2; exit 2 ;;
+          esac
+          dir="$RUNNER_TEMP/opengrep-download"
+          mkdir -p "$dir" "$RUNNER_TEMP/bin"
+          for file in "$asset" "$asset.sig" "$asset.cert"; do
+            curl -fsSL -o "$dir/$file" \
+              "https://github.com/opengrep/opengrep/releases/download/v${OPENGREP_VERSION}/${file}"
+          done
+          echo "${sha256}  $dir/$asset" | sha256sum -c -
+          cosign verify-blob \
+            --cert "$dir/$asset.cert" \
+            --signature "$dir/$asset.sig" \
+            --certificate-identity "$OPENGREP_CERT_IDENTITY" \
+            --certificate-oidc-issuer "$OPENGREP_CERT_ISSUER" \
+            "$dir/$asset"
+          install -m 0755 "$dir/$asset" "$RUNNER_TEMP/bin/opengrep"
+          "$RUNNER_TEMP/bin/opengrep" --version
 
       # --redact keeps the secret out of the log and the report. The
       # summary shows only the rule, the file, the line and the commit.
@@ -199,12 +270,18 @@ jobs:
             echo
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # The container has no network: the rules are local, and Semgrep has
-      # no reason to call out. The baseline mode resets the checkout to the
-      # baseline commit, so the mount is read-write. The runner's user owns
-      # the files that Semgrep writes.
-      - name: Semgrep
-        id: semgrep
+      # Opengrep runs on the runner, with the network of the runner. The
+      # Semgrep CE container before it ran with no network. This is
+      # acceptable: Opengrep parses the files of the repo and never runs
+      # them, so the code of a PR cannot use the network through it. The
+      # rules are the local checkout, and Opengrep has no metrics, so it
+      # does not call out.
+      #
+      # Opengrep does not have the Semgrep flags --metrics (an error) and
+      # --disable-version-check (no effect), so the command does not give
+      # them.
+      - name: Opengrep
+        id: opengrep
         if: ${{ !cancelled() }}
         env:
           MODE: ${{ steps.range.outputs.mode }}
@@ -212,14 +289,14 @@ jobs:
           RULES: ${{ inputs.semgrep-rules }}
         run: |
           # The targets: the changed files of a PR, or all the files.
-          targets="$RUNNER_TEMP/semgrep-targets.txt"
+          targets="$RUNNER_TEMP/opengrep-targets.txt"
           if [ "$MODE" = pr ]; then
             git -C src diff --name-only --diff-filter=d "$BASE" HEAD > "$targets"
           else
             git -C src ls-files > "$targets"
           fi
 
-          # Semgrep parses all the rules before it scans, and the large rule
+          # Opengrep parses all the rules before it scans, and the large rule
           # sets take most of the time on a 2-CPU runner. Thus the language
           # rules of these directories run only when a target has a file
           # name of that language. The javascript rules also apply to
@@ -254,29 +331,27 @@ jobs:
             if [ -n "$pattern" ] && ! grep -Eq "$pattern" "$targets"; then
               echo "Skip the language rules in $dir: no target file matches."
               while IFS= read -r file; do
-                configs+=(--config "/rules/${file#semgrep-rules/}")
+                configs+=(--config "../$file")
               done < <(find "semgrep-rules/$dir" -type f \( -name '*.yaml' -o -name '*.yml' \) \
                          ! -name '*.test.yaml' ! -name '*.test.yml' -print0 \
                        | xargs -0 -r grep -lE "$other_rules" | sort)
               continue
             fi
-            configs+=(--config "/rules/$dir")
+            configs+=(--config "../semgrep-rules/$dir")
           done <<< "$RULES"
 
-          report="$RUNNER_TEMP/semgrep.json"
+          report="$RUNNER_TEMP/opengrep.json"
           status=0
-          # With no --config, Semgrep would fetch rules from its registry.
+          # With no --config, Opengrep fetches rules from the Semgrep
+          # registry. The config paths are relative to src, so each rule id
+          # starts with "semgrep-rules.", and not with the path of the
+          # runner's workspace.
           if [ "${#configs[@]}" -gt 0 ]; then
-            args=(scan --metrics=off --disable-version-check --json "${configs[@]}")
+            args=(scan --json "${configs[@]}")
             if [ "$MODE" = pr ]; then
               args+=(--baseline-commit "$BASE")
             fi
-            docker pull --quiet "$SEMGREP_IMAGE"
-            docker run --rm --network none \
-              --user "$(id -u):$(id -g)" -e HOME=/tmp \
-              -v "$GITHUB_WORKSPACE/src:/src" \
-              -v "$GITHUB_WORKSPACE/semgrep-rules:/rules:ro" \
-              -w /src "$SEMGREP_IMAGE" semgrep "${args[@]}" > "$report" || status=$?
+            (cd src && "$RUNNER_TEMP/bin/opengrep" "${args[@]}") > "$report" || status=$?
           else
             echo "No rule set matches the targets."
           fi
@@ -291,7 +366,7 @@ jobs:
           echo "count=$count" >> "$GITHUB_OUTPUT"
 
           {
-            echo "### Semgrep"
+            echo "### Opengrep"
             echo
             if [ "$MODE" = pr ]; then
               echo "New findings in the changed files: ${count}. Errors: ${errors}."
@@ -300,13 +375,13 @@ jobs:
             fi
             if [ "$status" != 0 ]; then
               echo
-              echo "Semgrep stopped with exit code ${status}. See the job log."
+              echo "Opengrep stopped with exit code ${status}. See the job log."
             fi
             if [ "$count" -gt 0 ]; then
               echo
               echo "| Severity | Rule | File | Line |"
               echo "| --- | --- | --- | --- |"
-              jq -r '.results[:200][] | [(.extra.severity // ""), (.check_id | sub("^rules\\."; "")), .path, (.start.line | tostring)]
+              jq -r '.results[:200][] | [(.extra.severity // ""), (.check_id | sub("^semgrep-rules\\."; "")), .path, (.start.line | tostring)]
                 | map(gsub("[`|\n]"; "_") | "`" + . + "`") | "| " + join(" | ") + " |"' "$report"
             fi
             echo
@@ -317,8 +392,8 @@ jobs:
         env:
           BL_STATUS: ${{ steps.betterleaks.outputs.status }}
           BL_COUNT: ${{ steps.betterleaks.outputs.count }}
-          SG_STATUS: ${{ steps.semgrep.outputs.status }}
-          SG_COUNT: ${{ steps.semgrep.outputs.count }}
+          SG_STATUS: ${{ steps.opengrep.outputs.status }}
+          SG_COUNT: ${{ steps.opengrep.outputs.count }}
           SG_FAIL: ${{ inputs.semgrep-fail-on-findings }}
         run: |
           fail=0
@@ -335,14 +410,14 @@ jobs:
             fail=1
           fi
           if [ "$SG_STATUS" != 0 ]; then
-            echo "::error::Semgrep did not complete (exit code ${SG_STATUS:-none})"
+            echo "::error::Opengrep did not complete (exit code ${SG_STATUS:-none})"
             fail=1
           elif [ "${SG_COUNT:-0}" -gt 0 ]; then
             if [ "$SG_FAIL" = true ]; then
-              echo "::error::Semgrep has ${SG_COUNT} findings. See the job summary."
+              echo "::error::Opengrep has ${SG_COUNT} findings. See the job summary."
               fail=1
             else
-              echo "::warning::Semgrep has ${SG_COUNT} findings. See the job summary."
+              echo "::warning::Opengrep has ${SG_COUNT} findings. See the job summary."
             fi
           fi
           exit "$fail"
