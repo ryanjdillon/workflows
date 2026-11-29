@@ -38,7 +38,9 @@ on:
         default: ""
         type: string
       nix-cache:
-        description: Cache the Nix store in the GitHub Actions cache.
+        description: >-
+          Cache the Nix store in the GitHub Actions cache. Only when the job
+          installs Nix.
         default: true
         type: boolean
       gc-max-store-size:
@@ -55,12 +57,13 @@ on:
         description: >-
           The runner label of the job, for example the name of a self-hosted
           runner scale set. The runner must be Linux or macOS, because
-          install-nix-action installs Nix only there. It also needs
-          passwordless sudo, because install-nix-action writes /etc/nix with
-          sudo. A runner that blocks sudo must already have Nix on its PATH,
-          for example a runner image with Nix: then the job does not run
-          install-nix-action. On a runner whose Nix store persists between
-          jobs, set nix-cache to false.
+          install-nix-action installs Nix only there. With no Nix on its
+          PATH, the runner also needs passwordless sudo, because
+          install-nix-action writes /etc/nix with sudo. A runner without sudo
+          must already have Nix on its PATH, with nix-command and flakes on,
+          for example a runner image with Nix. Then the job uses that Nix,
+          and does not install Nix or cache the store (cache-nix-action
+          needs sudo).
         default: ubuntu-latest
         type: string
 
@@ -87,13 +90,16 @@ jobs:
             echo "installed=false" >>"$GITHUB_OUTPUT"
           fi
 
-      - if: steps.nix.outputs.installed != 'true'
+      - name: Install Nix
+        if: steps.nix.outputs.installed != 'true'
         uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
 
       # The command runs with `nix develop --profile`, which makes the devshell
       # a garbage collection root. Thus the garbage collection before a save
-      # removes old closures, and keeps the devshell.
-      - if: inputs.nix-cache
+      # removes old closures, and keeps the devshell. The action uses sudo,
+      # and its garbage collection would shrink a store that persists, so
+      # a runner with its own Nix does not use it.
+      - if: inputs.nix-cache && steps.nix.outputs.installed != 'true'
         uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         with:
           primary-key: nix-${{ runner.os }}-${{ hashFiles('**/*.nix', '**/flake.lock') }}
