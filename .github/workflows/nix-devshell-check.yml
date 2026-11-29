@@ -55,7 +55,11 @@ on:
         description: >-
           The runner label of the job, for example the name of a self-hosted
           runner scale set. The runner must be Linux or macOS, because
-          install-nix-action installs Nix only there.
+          install-nix-action installs Nix only there. It also needs
+          passwordless sudo, because install-nix-action writes /etc/nix with
+          sudo. A runner that blocks sudo must already have Nix on its PATH,
+          for example a runner image built with Nix: then install-nix-action
+          does not install.
         default: ubuntu-latest
         type: string
 

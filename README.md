@@ -32,6 +32,9 @@ jobs:
       runs-on: my-runner-scale-set
 ```
 
+Never use a self-hosted runner for a public repo that takes PRs from forks:
+the code of a fork PR then runs on your runner.
+
 `docker-build-push.yml` needs a Docker daemon. Keep it on a GitHub-hosted
 runner: a self-hosted runner in Kubernetes has Docker only in a privileged
 pod.
@@ -67,8 +70,6 @@ jobs:
 
 Inputs: `image` (required), `registry`, `context`, `dockerfile`, `platforms`,
 `push`, `runs-on`. Outputs: `digest`, `tags`.
-
-The build needs Docker. Keep `runs-on` on a GitHub-hosted runner.
 
 The build cache is the GitHub Actions cache. Each `image` has its own cache
 scope. Thus, when one repository builds two images, one image does not
@@ -111,7 +112,8 @@ jobs:
 ```
 
 Inputs: `command` (default `nix flake check`), and `runs-on` (default
-`ubuntu-latest`).
+`ubuntu-latest`). See the `runs-on` row of `nix-devshell-check.yml` for the
+runner that it needs.
 
 Do not make this check a required status check. When the path filter skips
 the workflow, a required check stays pending, and the PR cannot merge.
@@ -148,7 +150,7 @@ jobs:
 | `nix-cache` | `true` | Cache the Nix store. The key is the hash of the `*.nix` files and `flake.lock`. |
 | `gc-max-store-size` | `1G` | Before a new store cache is saved, collect garbage until the store is this size or has no garbage. |
 | `timeout-minutes` | `60` | Cancel the job after this time. |
-| `runs-on` | `ubuntu-latest` | The runner of the job. It must be Linux or macOS. |
+| `runs-on` | `ubuntu-latest` | The runner of the job. It must be Linux or macOS, with passwordless sudo, because `cachix/install-nix-action` writes `/etc/nix` with sudo. A runner that blocks sudo must already have Nix on its `PATH`, for example a runner image built with Nix. Then the action does not install Nix. |
 
 The workflow installs Nix with `cachix/install-nix-action`, and caches the
 store with `nix-community/cache-nix-action`. Before it saves a new store
@@ -196,7 +198,7 @@ jobs:
 | `semgrep-fail-on-findings` | `false` | Fail the job when Opengrep has a finding. |
 | `betterleaks-config` | empty | Path of a Betterleaks config file in the caller's repo. Empty uses the default rules. |
 | `timeout-minutes` | `15` | Cancel the job after this time. |
-| `runs-on` | `ubuntu-latest` | The runner of the job. It must be Linux on x64 or arm64, with `git`, `curl` and `jq`. |
+| `runs-on` | `ubuntu-latest` | The runner of the job. It must be Linux on x64 or arm64, with `git`, `curl` and `jq`. The job needs HTTPS to `github.com`, `release-assets.githubusercontent.com`, `tuf-repo-cdn.sigstore.dev` and `rekor.sigstore.dev`. An outage of Rekor fails the scan. |
 
 The inputs keep the name `semgrep`: callers use these names, and the rules
 are still `semgrep/semgrep-rules`.
@@ -226,8 +228,10 @@ of the repo.
 
 The author of a PR controls the suppression: `.betterleaksignore`,
 `betterleaks:allow` comments, the `betterleaks-config` file,
-`.semgrepignore` and `nosemgrep` comments. Thus the scan finds accidental
-leaks and mistakes. It is not a control against a malicious author.
+`.semgrepignore`, and `nosemgrep` or `noopengrep` comments. Opengrep reads
+`.semgrepignore`; it has no `.opengrepignore`. Thus the scan finds
+accidental leaks and mistakes. It is not a control against a malicious
+author.
 
 The workflow pins each tool:
 
