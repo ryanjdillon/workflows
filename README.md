@@ -246,6 +246,9 @@ The workflow pins each tool:
   Semgrep CE container before it had no network. This is acceptable,
   because Opengrep parses the code and never runs it, the rules are local,
   and Opengrep has no metrics.
+- cosign (Apache-2.0) is the release binary for x64 or arm64, with its
+  SHA-256 in the workflow. The job installs it to a directory of the
+  runner, with no sudo and no installer action.
 - The rules are `semgrep/semgrep-rules` at a commit. The
   [Semgrep Rules License](https://semgrep.dev/legal/rules-license) allows
   internal use, and does not allow distribution. Thus this public repo does

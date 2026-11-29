@@ -118,6 +118,14 @@ jobs:
       # and make sure that it is a release workflow of opengrep/opengrep.
       OPENGREP_CERT_IDENTITY: https://github.com/opengrep/opengrep/.github/workflows/rolling-release.yml@refs/heads/main
       OPENGREP_CERT_ISSUER: https://token.actions.githubusercontent.com
+      # cosign is Apache-2.0 (github.com/sigstore/cosign). v3.1.4 was
+      # released 2026-10-20. The SHA-256 values are from the
+      # cosign_checksums.txt of that release, and a download of
+      # cosign-linux-amd64 and cosign-linux-arm64 on 2026-11-29 gave the
+      # same values. sigstore/cosign-installer v4.1.3 pins the same values.
+      COSIGN_VERSION: 3.1.4
+      COSIGN_SHA256_X64: 424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa
+      COSIGN_SHA256_ARM64: ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2
     steps:
       # A PR scans the head of the PR, not the merge commit, so that the
       # range base..head has only the commits of the PR.
@@ -185,11 +193,27 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/bin" betterleaks
           "$RUNNER_TEMP/bin/betterleaks" version
 
-      # cosign-installer has the SHA-256 of each cosign binary in the action
-      # itself, and checks the download against it.
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
-        with:
-          cosign-release: v3.1.4
+      # The trust in cosign comes only from the pinned SHA-256. The step
+      # does not verify the signature of the cosign release, because that
+      # needs a cosign that is already trusted. The step does not use
+      # sigstore/cosign-installer: that action needs envsubst, which the
+      # stock runner image of actions-runner-controller does not have, and
+      # some callers allow only a list of actions.
+      - name: Install cosign
+        env:
+          ARCH: ${{ runner.arch }}
+        run: |
+          case "$ARCH" in
+            X64) asset=cosign-linux-amd64 sha256="$COSIGN_SHA256_X64" ;;
+            ARM64) asset=cosign-linux-arm64 sha256="$COSIGN_SHA256_ARM64" ;;
+            *) echo "error: no cosign binary for the runner architecture '$ARCH'" >&2; exit 2 ;;
+          esac
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL -o "$RUNNER_TEMP/$asset" \
+            "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/${asset}"
+          echo "${sha256}  $RUNNER_TEMP/$asset" | sha256sum -c -
+          install -m 0755 "$RUNNER_TEMP/$asset" "$RUNNER_TEMP/bin/cosign"
+          "$RUNNER_TEMP/bin/cosign" version
 
       # The SHA-256 pins the exact binary. The Sigstore check also shows that
       # the release workflow of opengrep/opengrep signed it. Thus a wrong pin
@@ -211,7 +235,7 @@ jobs:
               "https://github.com/opengrep/opengrep/releases/download/v${OPENGREP_VERSION}/${file}"
           done
           echo "${sha256}  $dir/$asset" | sha256sum -c -
-          cosign verify-blob \
+          "$RUNNER_TEMP/bin/cosign" verify-blob \
             --cert "$dir/$asset.cert" \
             --signature "$dir/$asset.sig" \
             --certificate-identity "$OPENGREP_CERT_IDENTITY" \
