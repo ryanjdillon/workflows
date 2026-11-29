@@ -19,7 +19,22 @@ including private repositories, with no extra configuration.
 | [`docker-build-push.yml`](.github/workflows/docker-build-push.yml) | Build a Dockerfile and push it to GHCR using the automatic `GITHUB_TOKEN` |
 | [`nix-check.yml`](.github/workflows/nix-check.yml) | Run `nix flake check`; callers start it only for changes to Nix files |
 | [`nix-devshell-check.yml`](.github/workflows/nix-devshell-check.yml) | Run a check command in the caller's flake devshell, for a toolchain that exists only in Nix |
-| [`security-scan.yml`](.github/workflows/security-scan.yml) | Find secrets with Betterleaks and run Semgrep CE static analysis, in one job |
+| [`security-scan.yml`](.github/workflows/security-scan.yml) | Find secrets with Betterleaks and run Opengrep static analysis with the Semgrep rules, in one job |
+
+Each reusable workflow has a `runs-on` input, default `ubuntu-latest`. It
+names the runner of the job, for example a self-hosted runner scale set:
+
+```yaml
+jobs:
+  nix:
+    uses: ryanjdillon/workflows/.github/workflows/nix-check.yml@<sha> # v1.x.y
+    with:
+      runs-on: my-runner-scale-set
+```
+
+`docker-build-push.yml` needs a Docker daemon. Keep it on a GitHub-hosted
+runner: a self-hosted runner in Kubernetes has Docker only in a privileged
+pod.
 
 ## Shared checks
 
@@ -51,7 +66,9 @@ jobs:
 ```
 
 Inputs: `image` (required), `registry`, `context`, `dockerfile`, `platforms`,
-`push`. Outputs: `digest`, `tags`.
+`push`, `runs-on`. Outputs: `digest`, `tags`.
+
+The build needs Docker. Keep `runs-on` on a GitHub-hosted runner.
 
 The build cache is the GitHub Actions cache. Each `image` has its own cache
 scope. Thus, when one repository builds two images, one image does not
@@ -93,7 +110,8 @@ jobs:
     uses: ryanjdillon/workflows/.github/workflows/nix-check.yml@<sha> # v1.0.0
 ```
 
-Input: `command` (default `nix flake check`).
+Inputs: `command` (default `nix flake check`), and `runs-on` (default
+`ubuntu-latest`).
 
 Do not make this check a required status check. When the path filter skips
 the workflow, a required check stays pending, and the PR cannot merge.
@@ -130,6 +148,7 @@ jobs:
 | `nix-cache` | `true` | Cache the Nix store. The key is the hash of the `*.nix` files and `flake.lock`. |
 | `gc-max-store-size` | `1G` | Before a new store cache is saved, collect garbage until the store is this size or has no garbage. |
 | `timeout-minutes` | `60` | Cancel the job after this time. |
+| `runs-on` | `ubuntu-latest` | The runner of the job. It must be Linux or macOS. |
 
 The workflow installs Nix with `cachix/install-nix-action`, and caches the
 store with `nix-community/cache-nix-action`. Before it saves a new store
@@ -173,29 +192,33 @@ jobs:
 
 | Input | Default | Use |
 | --- | --- | --- |
-| `semgrep-rules` | `python`, `bash`, `dockerfile`, `javascript`, `typescript`, `go`, `yaml/github-actions`, `yaml/kubernetes`, `yaml/docker-compose`, `generic/ci`, `generic/dockerfile`, `generic/nginx` | Directories of `semgrep/semgrep-rules` to run, one on each line. |
-| `semgrep-fail-on-findings` | `false` | Fail the job when Semgrep has a finding. |
+| `semgrep-rules` | `python`, `bash`, `dockerfile`, `javascript`, `typescript`, `go`, `yaml/github-actions`, `yaml/kubernetes`, `yaml/docker-compose`, `generic/ci`, `generic/dockerfile`, `generic/nginx` | Directories of `semgrep/semgrep-rules` for Opengrep to run, one on each line. |
+| `semgrep-fail-on-findings` | `false` | Fail the job when Opengrep has a finding. |
 | `betterleaks-config` | empty | Path of a Betterleaks config file in the caller's repo. Empty uses the default rules. |
 | `timeout-minutes` | `15` | Cancel the job after this time. |
+| `runs-on` | `ubuntu-latest` | The runner of the job. It must be Linux on x64 or arm64, with `git`, `curl` and `jq`. |
+
+The inputs keep the name `semgrep`: callers use these names, and the rules
+are still `semgrep/semgrep-rules`.
 
 The scan depends on the event:
 
 - `pull_request`: Betterleaks scans only the commits of the PR, from the
-  merge base to the head. Semgrep reports only the new findings in the
+  merge base to the head. Opengrep reports only the new findings in the
   changed files (`--baseline-commit`).
 - Other events, for example `schedule` and `workflow_dispatch`: Betterleaks
   scans the history of all the branches and tags, because a secret on a
-  stale branch is also a leak. Semgrep scans the full tree of the
+  stale branch is also a leak. Opengrep scans the full tree of the
   checked-out commit.
 
-On a 2-CPU runner, Semgrep takes most of its time to parse the large rule
+On a 2-CPU runner, Opengrep takes most of its time to parse the large rule
 sets: `python`, `javascript`, `typescript`, `go` and `dockerfile`. Thus the
 language rules of these directories run only when a target file has a file
 name of that language. A script with only a shebang and no extension does
 not match on a PR; the full scan finds it. The rule files of these
 directories for other files, for example templates, always run.
 
-A Betterleaks finding fails the job. A Semgrep finding fails the job only
+A Betterleaks finding fails the job. An Opengrep finding fails the job only
 when `semgrep-fail-on-findings` is `true`. The log and the summary show only
 the rule, the file and the line, never the matched text. To ignore a
 Betterleaks finding, add its fingerprint to `.betterleaksignore` at the root
@@ -208,11 +231,17 @@ leaks and mistakes. It is not a control against a malicious author.
 
 The workflow pins each tool:
 
-- Betterleaks (MIT) is a release archive, with its SHA-256 from the
-  `checksums.txt` of the release. The release signs `checksums.txt` with
-  Sigstore.
-- Semgrep CE (LGPL-2.1) is the `semgrep/semgrep` image, by digest. It runs
-  with `--metrics=off` and no network.
+- Betterleaks (MIT) is a release archive for x64 or arm64, with its SHA-256
+  from the `checksums.txt` of the release. The release signs
+  `checksums.txt` with Sigstore.
+- Opengrep (LGPL-2.1) is a fork of Semgrep 1.100.0 that runs the Semgrep
+  rules. It is the static release binary for x64 or arm64, with its
+  SHA-256 in the workflow. Each run also verifies the Sigstore signature of
+  the binary with cosign: the signer must be the release workflow of
+  `opengrep/opengrep`. Opengrep runs with the network of the runner. The
+  Semgrep CE container before it had no network. This is acceptable,
+  because Opengrep parses the code and never runs it, the rules are local,
+  and Opengrep has no metrics.
 - The rules are `semgrep/semgrep-rules` at a commit. The
   [Semgrep Rules License](https://semgrep.dev/legal/rules-license) allows
   internal use, and does not allow distribution. Thus this public repo does

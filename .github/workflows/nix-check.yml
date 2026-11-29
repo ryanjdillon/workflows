@@ -19,10 +19,17 @@ on:
         description: The command to run after Nix is installed.
         default: nix flake check
         type: string
+      runs-on:
+        description: >-
+          The runner label of the job, for example the name of a self-hosted
+          runner scale set. The runner must be Linux or macOS, because
+          install-nix-action installs Nix only there.
+        default: ubuntu-latest
+        type: string
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runs-on }}
     permissions:
       contents: read
     steps:

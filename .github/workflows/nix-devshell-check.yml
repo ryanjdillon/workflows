@@ -51,10 +51,17 @@ on:
         description: Cancel the job after this time. A caller job that uses a reusable workflow cannot set it.
         default: 60
         type: number
+      runs-on:
+        description: >-
+          The runner label of the job, for example the name of a self-hosted
+          runner scale set. The runner must be Linux or macOS, because
+          install-nix-action installs Nix only there.
+        default: ubuntu-latest
+        type: string
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runs-on }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
