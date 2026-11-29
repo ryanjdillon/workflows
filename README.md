@@ -150,10 +150,10 @@ jobs:
 | `nix-cache` | `true` | Cache the Nix store. The key is the hash of the `*.nix` files and `flake.lock`. |
 | `gc-max-store-size` | `1G` | Before a new store cache is saved, collect garbage until the store is this size or has no garbage. |
 | `timeout-minutes` | `60` | Cancel the job after this time. |
-| `runs-on` | `ubuntu-latest` | The runner of the job. It must be Linux or macOS, with passwordless sudo, because `cachix/install-nix-action` writes `/etc/nix` with sudo. A runner that blocks sudo must already have Nix on its `PATH`, for example a runner image built with Nix. Then the action does not install Nix. |
+| `runs-on` | `ubuntu-latest` | The runner of the job. It must be Linux or macOS, with passwordless sudo, because `cachix/install-nix-action` writes `/etc/nix` with sudo. A runner that blocks sudo must already have Nix on its `PATH`, for example a runner image with Nix. Then the job uses that Nix and does not run the action. On a runner whose Nix store persists between jobs, set `nix-cache` to `false`. |
 
-The workflow installs Nix with `cachix/install-nix-action`, and caches the
-store with `nix-community/cache-nix-action`. Before it saves a new store
+The workflow installs Nix with `cachix/install-nix-action` when the runner
+has no `nix` on its `PATH`, and caches the store with `nix-community/cache-nix-action`. Before it saves a new store
 cache, it collects the garbage. The devshell is a garbage collection root, so
 the cache keeps the devshell and drops old closures.
 
