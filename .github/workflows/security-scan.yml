@@ -65,7 +65,10 @@ on:
         description: >-
           The runner label of the job, for example the name of a self-hosted
           runner scale set. The runner must be Linux on x64 or arm64, with
-          git, curl and jq.
+          git, curl and jq. The job needs HTTPS to github.com,
+          release-assets.githubusercontent.com (the release downloads),
+          tuf-repo-cdn.sigstore.dev and rekor.sigstore.dev (cosign). An
+          outage of Rekor fails the scan.
         type: string
         default: ubuntu-latest
 
