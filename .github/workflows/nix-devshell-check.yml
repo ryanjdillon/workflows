@@ -58,8 +58,9 @@ on:
           install-nix-action installs Nix only there. It also needs
           passwordless sudo, because install-nix-action writes /etc/nix with
           sudo. A runner that blocks sudo must already have Nix on its PATH,
-          for example a runner image built with Nix: then install-nix-action
-          does not install.
+          for example a runner image with Nix: then the job does not run
+          install-nix-action. On a runner whose Nix store persists between
+          jobs, set nix-cache to false.
         default: ubuntu-latest
         type: string
 
@@ -74,7 +75,20 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
+      # A runner image can have Nix already, for example a self-hosted
+      # runner without sudo. Then use that Nix and its configuration.
+      - name: Find Nix
+        id: nix
+        run: |
+          if nix_path="$(command -v nix)"; then
+            echo "Nix is already installed at $nix_path: $(nix --version)"
+            echo "installed=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "installed=false" >>"$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.nix.outputs.installed != 'true'
+        uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
 
       # The command runs with `nix develop --profile`, which makes the devshell
       # a garbage collection root. Thus the garbage collection before a save
