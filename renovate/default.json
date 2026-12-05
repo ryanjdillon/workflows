@@ -15,7 +15,7 @@
   "platformAutomerge": false,
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
-    "automerge": false
+    "automerge": true
   },
   "pre-commit": {
     "enabled": true
@@ -87,8 +87,14 @@
       "groupName": "ryanjdillon/workflows"
     },
     {
-      "description": "Merge each non-major update when all checks pass.",
-      "matchUpdateTypes": ["minor", "patch", "pin", "pinDigest", "digest"],
+      "description": "Merge each non-major update of a stable (1.0 or later) version when all checks pass. A 0.x minor update can break callers.",
+      "matchUpdateTypes": ["minor", "patch", "pin"],
+      "matchCurrentVersion": "!/^v?0\\./",
+      "automerge": true
+    },
+    {
+      "description": "Merge each digest update when all checks pass. A digest update has no version to compare.",
+      "matchUpdateTypes": ["pinDigest", "digest"],
       "automerge": true
     },
     {

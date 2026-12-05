@@ -658,13 +658,15 @@ The preset:
   `pinDigest`, or `digest`. Each major update has its own PR, or one PR for
   each monorepo (`group:monorepos` of `config:recommended`).
 - Moves all pins to `ryanjdillon/workflows` in one PR. This group wins over
-  the ecosystem groups, and it also contains the major updates.
+  the ecosystem groups. A major release of `ryanjdillon/workflows` gets a
+  separate PR (`separateMajorMinor`).
 - Merges each non-major update when all the checks of the PR pass
-  (`automerge`). It does not merge a major update. Renovate merges the PR
-  itself, by rebase (`platformAutomerge: false`,
-  `automergeStrategy: rebase`). Thus the merge does not use the GitHub
-  auto-merge setting, and Renovate examines all the checks, not only the
-  required checks. The checks of Renovate (for example
+  (`automerge`). It does not merge a major update, or an update of a version
+  below 1.0 (`matchCurrentVersion`): a 0.x minor update can break callers. It merges digest updates, which have no version. Renovate merges
+  the PR itself, by rebase (`platformAutomerge: false`, `automergeStrategy:
+  rebase`; the repo must allow rebase merges). Thus the merge does not use
+  the GitHub auto-merge setting, and Renovate examines all the checks, not
+  only the required checks. The checks of Renovate (for example
   `renovate/stability-days`) do not count as passing checks.
 - Runs lock file maintenance in the same weekly window: `uv.lock`,
   `Cargo.lock`, and `flake.lock`. It does not merge this PR automatically:
@@ -676,8 +678,10 @@ The preset:
   (Dependabot alerts must be on in the repo) and from OSV
   (`osvVulnerabilityAlerts`, which Renovate calls experimental). OSV
   examines only direct dependencies, for example Go modules, npm, PyPI, and
-  crates. Renovate does not merge a fix automatically, because the fix does
-  not wait 7 days. Merge it yourself.
+  crates. Renovate merges a fix when all the checks of its PR pass, also a
+  major or 0.x update: a known vulnerability is a larger risk than a release
+  that did not wait 7 days. A repo that wants to review fixes sets
+  `"vulnerabilityAlerts": {"automerge": false}`.
 
 A repo can change these settings in its own `renovate.json`. A package rule
 of the repo comes after the rules of the preset, and wins.
