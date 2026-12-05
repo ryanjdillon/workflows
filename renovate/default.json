@@ -87,14 +87,21 @@
       "groupName": "ryanjdillon/workflows"
     },
     {
+      "description": "Take a 0.x update out of its ecosystem group. A group merges only when each of its updates merges, and a 0.x update does not merge itself.",
+      "matchUpdateTypes": ["minor", "patch", "pin", "pinDigest", "digest"],
+      "matchCurrentVersion": "/^v?0(\\.|$)/",
+      "groupName": null
+    },
+    {
       "description": "Merge each non-major update of a stable (1.0 or later) version when all checks pass. A 0.x minor update can break callers.",
-      "matchUpdateTypes": ["minor", "patch", "pin"],
-      "matchCurrentVersion": "!/^v?0\\./",
+      "matchUpdateTypes": ["minor", "patch", "pin", "pinDigest", "digest"],
+      "matchCurrentVersion": "!/^v?0(\\.|$)/",
       "automerge": true
     },
     {
-      "description": "Merge each digest update when all checks pass. A digest update has no version to compare.",
+      "description": "Merge a digest update with no version (a branch or a bare digest) when all checks pass.",
       "matchUpdateTypes": ["pinDigest", "digest"],
+      "matchCurrentValue": "!/^v?0(\\.|$)/",
       "automerge": true
     },
     {

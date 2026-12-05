@@ -662,11 +662,14 @@ The preset:
   separate PR (`separateMajorMinor`).
 - Merges each non-major update when all the checks of the PR pass
   (`automerge`). It does not merge a major update, or an update of a version
-  below 1.0 (`matchCurrentVersion`): a 0.x minor update can break callers. It merges digest updates, which have no version. Renovate merges
-  the PR itself, by rebase (`platformAutomerge: false`, `automergeStrategy:
-  rebase`; the repo must allow rebase merges). Thus the merge does not use
-  the GitHub auto-merge setting, and Renovate examines all the checks, not
-  only the required checks. The checks of Renovate (for example
+  below 1.0 (`matchCurrentVersion`): a 0.x minor update can break callers. A
+  0.x update gets its own PR, outside the ecosystem group, because a group
+  merges only when each of its updates merges. A digest update of a branch,
+  which has no version, also merges. Renovate merges the PR itself, by
+  rebase (`platformAutomerge: false`, `automergeStrategy: rebase`; the repo
+  must allow rebase merges). Thus the merge does not use the GitHub
+  auto-merge setting, and Renovate examines all the checks, not only the
+  required checks. The checks of Renovate (for example
   `renovate/stability-days`) do not count as passing checks.
 - Runs lock file maintenance in the same weekly window: `uv.lock`,
   `Cargo.lock`, and `flake.lock`. It does not merge this PR automatically:
@@ -684,7 +687,9 @@ The preset:
   `"vulnerabilityAlerts": {"automerge": false}`.
 
 A repo can change these settings in its own `renovate.json`. A package rule
-of the repo comes after the rules of the preset, and wins.
+of the repo comes after the rules of the preset, and wins. The exception is a
+vulnerability fix: `vulnerabilityAlerts` wins over all package rules, so set
+`"vulnerabilityAlerts": {"automerge": false}` to review fixes.
 
 For an automatic merge, the Renovate App must be able to merge to the
 default branch:
