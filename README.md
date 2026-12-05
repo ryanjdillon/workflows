@@ -648,9 +648,47 @@ The preset:
 - Pins each GitHub Action and Docker image by digest, and keeps the version
   comment.
 - Enables the managers that are off by default: prek (`pre-commit`) and Nix.
-- Moves all pins to `ryanjdillon/workflows` in one PR.
-- Runs lock file maintenance each week: `uv.lock`, `Cargo.lock`, and
-  `flake.lock`.
+- Makes branches and PRs only on Monday before 06:00, Europe/Oslo time
+  (`schedule`, `timezone`). Renovate runs at times that it selects. Thus a
+  week can have no run in this window. To start an update before the next
+  window, use the Dependency Dashboard issue.
+- Puts all the non-major updates of an ecosystem in one PR: Go modules, npm,
+  Python, Rust, GitHub Actions, prek hooks, Nix flake inputs, and Docker
+  images (from all managers). A non-major update is `minor`, `patch`, `pin`,
+  `pinDigest`, or `digest`. Each major update has its own PR, or one PR for
+  each monorepo (`group:monorepos` of `config:recommended`).
+- Moves all pins to `ryanjdillon/workflows` in one PR. This group wins over
+  the ecosystem groups, and it also contains the major updates.
+- Merges each non-major update when all the checks of the PR pass
+  (`automerge`). It does not merge a major update. Renovate merges the PR
+  itself, by rebase (`platformAutomerge: false`,
+  `automergeStrategy: rebase`). Thus the merge does not use the GitHub
+  auto-merge setting, and Renovate examines all the checks, not only the
+  required checks. The checks of Renovate (for example
+  `renovate/stability-days`) do not count as passing checks.
+- Runs lock file maintenance in the same weekly window: `uv.lock`,
+  `Cargo.lock`, and `flake.lock`. It does not merge this PR automatically:
+  a new lock file takes new indirect dependencies, and these do not wait 7
+  days.
+- Makes a PR for a vulnerability fix immediately. A fix does not wait for
+  the schedule or `minimumReleaseAge`, and it is not in a group (the
+  defaults of `vulnerabilityAlerts`). The alerts come from GitHub
+  (Dependabot alerts must be on in the repo) and from OSV
+  (`osvVulnerabilityAlerts`, which Renovate calls experimental). OSV
+  examines only direct dependencies, for example Go modules, npm, PyPI, and
+  crates. Renovate does not merge a fix automatically, because the fix does
+  not wait 7 days. Merge it yourself.
+
+A repo can change these settings in its own `renovate.json`. A package rule
+of the repo comes after the rules of the preset, and wins.
+
+For an automatic merge, the Renovate App must be able to merge to the
+default branch:
+
+- A ruleset with an `update` rule (restrict updates) stops the merge. Add
+  the Renovate App (integration ID 2740) to the bypass list of that ruleset,
+  with the mode "for pull requests only".
+- A rule that requires an approving review stops the merge.
 
 Renovate runs as the Mend Renovate GitHub App. Install the App on each repo
 that has a `renovate.json`.
