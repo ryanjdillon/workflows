@@ -1,10 +1,13 @@
 name: check process noise
-description: Find issue ids and review-process words in source comments and docstrings.
+description: Find issue ids and review-process words in source comments and docstrings, and review words in commit messages.
 
 # A composite action, not a reusable workflow: it runs as a step in the
 # caller's job, so it starts no extra runner, and github.action_path gives the
 # script at the same ref the caller pinned. Needs python3 and git on the
 # runner, which ubuntu-latest has.
+#
+# With `commits: true`, the commits of the range must be in the clone. Check
+# out with `fetch-depth: 0`.
 #
 # Inputs reach the shell through env, not ${{ }} interpolation, so a crafted
 # input cannot inject commands.
@@ -30,6 +33,23 @@ inputs:
       script defaults, the words of the owner's agent review process. Empty
       uses the defaults.
     default: ""
+  commits:
+    description: >-
+      `true` also checks the subject and the body of each commit message in
+      `range` for review words. Default `false`.
+    default: "false"
+  range:
+    description: >-
+      A git revision range, used when `commits` is `true`. Empty uses the
+      event: base..head of a pull request, or before..after of a push. For a
+      push that makes a branch, or a force push, it uses
+      origin/<default branch>..after.
+    default: ""
+  commit-patterns:
+    description: >-
+      Regexes for a review word in a commit message, one on each line. They
+      replace the script defaults. Empty uses the defaults.
+    default: ""
 
 runs:
   using: composite
@@ -41,6 +61,14 @@ runs:
         EXCLUDE: ${{ inputs.exclude }}
         ISSUE_PATTERN: ${{ inputs.issue-pattern }}
         PATTERNS: ${{ inputs.patterns }}
+        COMMITS: ${{ inputs.commits }}
+        RANGE: ${{ inputs.range }}
+        COMMIT_PATTERNS: ${{ inputs.commit-patterns }}
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        PUSH_BEFORE: ${{ github.event.before }}
+        PUSH_AFTER: ${{ github.event.after }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         SCRIPT: ${{ github.action_path }}/check-process-noise.py
       run: |
         args=()
@@ -52,5 +80,34 @@ runs:
         while IFS= read -r pattern; do
           if [ -n "$pattern" ]; then args+=(--pattern "$pattern"); fi
         done <<<"$PATTERNS"
+        if [ "$COMMITS" = true ]; then
+          if [ -z "$RANGE" ]; then
+            if [ -n "$PR_BASE" ]; then
+              RANGE="$PR_BASE..$PR_HEAD"
+            elif [ -n "$PUSH_AFTER" ]; then
+              if [ -n "${PUSH_BEFORE//0/}" ] && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+                RANGE="$PUSH_BEFORE..$PUSH_AFTER"
+              elif [ -n "$DEFAULT_BRANCH" ] \
+                && git rev-parse -q --verify "origin/$DEFAULT_BRANCH^{commit}" >/dev/null; then
+                # A push that makes a branch has no "before" commit. After a
+                # force push, the "before" commit is not in the clone.
+                RANGE="origin/$DEFAULT_BRANCH..$PUSH_AFTER"
+              else
+                RANGE="$PUSH_AFTER^!"
+              fi
+              echo "check-process-noise: checking the commits of $RANGE"
+            else
+              echo "error: this event gives no commit range; set the range input" >&2
+              exit 1
+            fi
+          fi
+          args+=(--range "$RANGE")
+          while IFS= read -r pattern; do
+            if [ -n "$pattern" ]; then args+=(--commit-pattern "$pattern"); fi
+          done <<<"$COMMIT_PATTERNS"
+        elif [ "$COMMITS" != false ]; then
+          echo "error: commits must be true or false, not '$COMMITS'" >&2
+          exit 1
+        fi
         read -ra files <<<"$FILES"
         python3 "$SCRIPT" "${args[@]}" "${files[@]}"

@@ -309,7 +309,8 @@ Or run it once: `nix run github:ryanjdillon/workflows#check-instructions -- AGEN
 
 ### `check-process-noise`
 
-Finds issue ids and review-process words in source comments and docstrings.
+Finds issue ids and review-process words in source comments and docstrings,
+and, on request, review words in commit messages.
 A comment tells why the code is as it is. The issue and the review history
 go in the commit message and the PR. The default patterns are defined only
 in [`check-process-noise.py`](check-process-noise/check-process-noise.py):
@@ -325,18 +326,36 @@ string that is not a docstring does not match. For shell, Nix, YAML, TOML,
 and C-family files, it reads only the lines that start with the comment
 marker. For another file type, it fails.
 
+With `--range` (the action: `commits: true`), the check also reads the
+subject and the body of each commit message in a git revision range. It
+fails on words that tell how a review went: `round-1 reviews`, `re-review`,
+`review fixes`, `review findings`, `review notes`, `fold the ... review`,
+`address review`, `fold-in`, `should-fix`, `finding N`, and `hand-back`. The
+list is `COMMIT_REVIEW_PATTERNS` in the script, and the unit tests hold real
+messages that match and messages that must not. "review" alone does not
+match, so `add design-review skill` passes. Issue ids do not match: a commit
+message names its issue. A repo whose work is the review process itself
+uses these words for its subject; there, keep `commits` off, or give your
+own `commit-patterns`.
+
 In GitHub Actions:
 
 ```yaml
-- uses: ryanjdillon/workflows/check-process-noise@<sha> # v1.1.0
+- uses: actions/checkout@<sha> # v7.0.1
+  with:
+    fetch-depth: 0 # for commits: true
+- uses: ryanjdillon/workflows/check-process-noise@<sha> # v1.7.0
   with:
     exclude: "tests/fixtures/*"
+    commits: true
 ```
 
 Inputs: `files` (default: the tracked files that match `globs`), `globs`
-(default `*.py`), `exclude`, `issue-pattern`, and `patterns` (one regex on
-each line; they replace the default words). It needs `python3` and `git` on
-the runner.
+(default `*.py`), `exclude`, `issue-pattern`, `patterns` (one regex on each
+line; they replace the default words), `commits` (default `false`), `range`
+(default: from the event, as `check-commit-facts` does), and
+`commit-patterns` (one regex on each line; they replace the default commit
+words). It needs `python3` and `git` on the runner.
 
 With prek:
 
