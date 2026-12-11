@@ -60,16 +60,23 @@ NOISY_COMMITS = {
     "fbed653": "fix(ci): cap annotation messages in bytes (round-1 fold-in)\n",
 }
 
-# Messages that use "review", "round" or "fold" for the work itself.
+# Messages that use "review", "round", "fold" or "finding" for the work
+# itself.
 CLEAN_COMMITS = (
     "feat(skills): add design-review skill",
     "docs: describe how the Lead reviews a PR",
     "feat(agents): add a review checklist to AGENTS.md",
     "fix(github-pr): address the design-review skill by its full name",
     "feat(review): post the review as one comment (DIL-12)",
+    "feat(web): add review feedback form",
+    "feat(bot): reply to review comments",
     "fix(mech): round the shroud corners to 2 mm",
+    "fix(mech): round 4 corners of the lid",
+    "fix(fw): round-0 float to the nearest step",
     "feat(ci): round-trip the netlist through kicad-cli",
     "fix(mech): fold the cable guide 90 degrees",
+    "fix(mech): fold in the flap",
+    "feat(agents): add the handback step",
     "docs: explain the findings format of the scan",
 )
 
@@ -183,31 +190,33 @@ class CheckMessageTest(unittest.TestCase):
         )
         self.assertEqual(
             [(match.line, match.word) for match in matches],
-            [(1, "round-1"), (3, "round-1")],
+            [(1, "round-1 reviews"), (3, "round-1 reviews")],
         )
 
     def test_each_word_matches(self) -> None:
         for phrase in (
             "round-1 reviews",
-            "round 2",
-            "Round3",
+            "round 2 review",
+            "round-1 fold-in",
+            "second-round review",
+            "review round 2",
             "re-review",
             "rereviewed",
+            "post-review",
+            "per review",
+            "per the Lead's review",
             "review fixes",
             "review findings",
             "review notes",
-            "review comments",
-            "review feedback",
+            "reviewer feedback",
+            "reviewers' comments",
+            "Apply suggestions from code review",
             "fold the review",
             "folded the bench-sensor review notes",
             "address review",
             "addressed the Lead's review",
-            "fold-in",
-            "folded in",
+            "address Copilot comments",
             "should-fix",
-            "finding 4",
-            "hand-back",
-            "handback",
         ):
             with self.subTest(phrase=phrase):
                 self.assertTrue(self.words(f"fix: {phrase}\n"), phrase)

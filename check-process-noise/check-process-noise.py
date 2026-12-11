@@ -42,21 +42,29 @@ DEFAULT_GLOBS = ("*.py",)
 
 # Words that tell the story of a review in a commit message: a review round
 # ("round-1 reviews"), a second review, the fixes, findings or notes of a
-# review, folding in or addressing a review, and the words of the agent review
-# process. The subject and the body tell what changed and why; the review
-# history goes in the PR. The unit tests hold real messages that match, and
-# messages that must not match. "review" alone is not in the list: a commit
-# can add a review feature, for example "add design-review skill". Issue ids
-# are not in the list: a commit message names its issue.
+# review, folding in or addressing a review, review suggestions, and the words
+# of the agent review process. The subject and the body tell what changed and
+# why; the review history goes in the PR. The unit tests hold real messages
+# that match, and messages that must not match.
+#
+# Each pattern needs a review word near the other word. A hardware repo uses
+# "round", "fold" and "finding" for its work ("round 4 corners", "fold in the
+# flap"), and a repo can add a review feature ("add design-review skill",
+# "add review feedback form"). Issue ids are not in the list: a commit message
+# names its issue.
 COMMIT_REVIEW_PATTERNS = (
-    r"\bround[- ]?\d+\b",
+    r"\bround[- ]?\d+ (?:re-?)?(?:reviews?|fold-?ins?|fix(?:es)?|findings?)\b",
+    r"\b(?:first|second|third|final|\d+(?:st|nd|rd|th))[- ]round (?:of )?(?:re-?)?reviews?\b",
+    r"\breviews? round\b",
     r"\bre-?review(?:s|ed|ing)?\b",
-    r"\breview (?:fix|finding|note|comment|feedback|item)(?:e?s)?\b",
-    r"\b(?:fold|address)(?:s|es|ed|ing)?\b(?: \S+){0,3} review\b",
-    r"\bfold(?:s|ed|ing)?[- ]in\b",
+    r"\bpost-review\b",
+    r"\bper(?: \S+){0,2} review\b",
+    r"\breview (?:fix|finding|note)(?:e?s)?\b",
+    r"\breviewer(?:'s|s'?)? (?:feedback|comments?|notes?|findings?|suggestions?)\b",
+    r"\bsuggestions? from (?:the )?(?:code )?review\b",
+    r"\bfold(?:s|ed|ing)?\b(?: \S+){0,3} review\b",
+    r"\baddress(?:es|ed|ing)?\b(?: \S+){0,3} (?:review|comments?|feedback|findings?)\b",
     r"\bshould-fix\b",
-    r"\bfinding \d+\b",
-    r"\bhand-?back\b",
 )
 
 # Files that have only line comments. The check reads only lines that start
@@ -174,22 +182,24 @@ def check_message(
 
 def range_messages(revision_range: str) -> list[tuple[str, str]]:
     """Read the messages of the non-merge commits in a git revision range."""
-    shas = subprocess.run(
-        ["git", "rev-list", "--no-merges", revision_range],
+    output = subprocess.run(
+        [
+            "git",
+            "log",
+            "--no-merges",
+            "--format=%H%x00%B%x00",
+            "--end-of-options",
+            revision_range,
+        ],
         check=True,
         capture_output=True,
         text=True,
-    ).stdout.split()
-    messages: list[tuple[str, str]] = []
-    for sha in shas:
-        text = subprocess.run(
-            ["git", "log", "-1", "--format=%B", sha],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout
-        messages.append((sha[:12], text))
-    return messages
+    ).stdout
+    fields = output.split("\0")
+    return [
+        (sha.strip()[:12], text)
+        for sha, text in zip(fields[0::2], fields[1::2], strict=False)
+    ]
 
 
 def tracked_files(globs: list[str], exclude: list[str]) -> list[Path]:
