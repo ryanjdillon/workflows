@@ -70,6 +70,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The commit check reads each commit of the range.
+          fetch-depth: 0
 
       - name: Unit tests
         run: python3 -m unittest discover -s check-process-noise
@@ -91,6 +93,24 @@ jobs:
         with:
           files: check-process-noise/testdata/fail/noisy.py
 
+      - name: This change's commit messages
+        uses: ./check-process-noise
+        with:
+          exclude: "*/testdata/*"
+          commits: true
+
+      - name: Action fails on a review word in a commit message
+        id: commits
+        continue-on-error: true
+        uses: ./check-process-noise
+        with:
+          files: check-process-noise/testdata/pass/clean.py
+          commits: true
+          range: v1.6.0^!
+          # The subject of v1.6.0 has the word "renovate".
+          commit-patterns: |
+            \brenovate\b
+
       - name: Action uses the patterns that the caller gives
         id: patterns
         continue-on-error: true
@@ -104,9 +124,11 @@ jobs:
         env:
           NOISY: ${{ steps.noisy.outcome }}
           PATTERNS: ${{ steps.patterns.outcome }}
+          COMMITS: ${{ steps.commits.outcome }}
         run: |
           [ "$NOISY" = failure ] || { echo "error: noisy passed" >&2; exit 1; }
           [ "$PATTERNS" = failure ] || { echo "error: patterns passed" >&2; exit 1; }
+          [ "$COMMITS" = failure ] || { echo "error: commits passed" >&2; exit 1; }
 
       # See the check-instructions job for the prek version.
       - uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2

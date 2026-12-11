@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""Find issue ids and review-process words in source comments and docstrings.
+"""Find process noise in source comments, docstrings, and commit messages.
 
 A comment explains why the code is as it is. A reference to an issue, or to
 the review that produced the code, does not help the next person who reads
 the code, and it becomes wrong when the process moves on.
+
+A commit message tells what changed and why. It names the issue, but it does
+not tell how the review went ("round-1 reviews", "review fixes"). With
+--range, the check also reads the subject and the body of each commit.
 
 Standalone by design: stdlib only, so the GitHub Action, the prek hook, and
 the Nix package in this repo all run this one file. This file is the only
@@ -36,6 +40,25 @@ REVIEW_PATTERNS = (
 )
 DEFAULT_GLOBS = ("*.py",)
 
+# Words that tell the story of a review in a commit message: a review round
+# ("round-1 reviews"), a second review, the fixes, findings or notes of a
+# review, folding in or addressing a review, and the words of the agent review
+# process. The subject and the body tell what changed and why; the review
+# history goes in the PR. The unit tests hold real messages that match, and
+# messages that must not match. "review" alone is not in the list: a commit
+# can add a review feature, for example "add design-review skill". Issue ids
+# are not in the list: a commit message names its issue.
+COMMIT_REVIEW_PATTERNS = (
+    r"\bround[- ]?\d+\b",
+    r"\bre-?review(?:s|ed|ing)?\b",
+    r"\breview (?:fix|finding|note|comment|feedback|item)(?:e?s)?\b",
+    r"\b(?:fold|address)(?:s|es|ed|ing)?\b(?: \S+){0,3} review\b",
+    r"\bfold(?:s|ed|ing)?[- ]in\b",
+    r"\bshould-fix\b",
+    r"\bfinding \d+\b",
+    r"\bhand-?back\b",
+)
+
 # Files that have only line comments. The check reads only lines that start
 # with the marker, because a marker in the middle of a line can be in a string.
 LINE_COMMENT_MARKERS = {
@@ -62,6 +85,19 @@ class Match:
 
     def __str__(self) -> str:
         return f"{self.path}:{self.line}: {self.word!r} in: {self.text.strip()}"
+
+
+@dataclass(frozen=True)
+class CommitMatch:
+    commit: str
+    line: int
+    word: str
+    text: str
+
+    def __str__(self) -> str:
+        return (
+            f"commit {self.commit}:{self.line}: {self.word!r} in: {self.text.strip()}"
+        )
 
 
 class UnknownSyntax(Exception):
@@ -124,6 +160,38 @@ def check_file(path: Path, patterns: list[re.Pattern[str]]) -> list[Match]:
     return sorted(matches, key=lambda match: match.line)
 
 
+def check_message(
+    commit: str, message: str, patterns: list[re.Pattern[str]]
+) -> list[CommitMatch]:
+    """Find the patterns in the subject and the body of a commit message."""
+    matches: list[CommitMatch] = []
+    for number, line in enumerate(message.splitlines(), 1):
+        for pattern in patterns:
+            for found in pattern.finditer(line):
+                matches.append(CommitMatch(commit, number, found.group(0), line))
+    return sorted(matches, key=lambda match: match.line)
+
+
+def range_messages(revision_range: str) -> list[tuple[str, str]]:
+    """Read the messages of the non-merge commits in a git revision range."""
+    shas = subprocess.run(
+        ["git", "rev-list", "--no-merges", revision_range],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    messages: list[tuple[str, str]] = []
+    for sha in shas:
+        text = subprocess.run(
+            ["git", "log", "-1", "--format=%B", sha],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        messages.append((sha[:12], text))
+    return messages
+
+
 def tracked_files(globs: list[str], exclude: list[str]) -> list[Path]:
     """List the files that git tracks and that match a glob."""
     output = subprocess.run(
@@ -178,6 +246,19 @@ def main(argv: list[str] | None = None) -> int:
         dest="patterns",
         help="regex for a review-process word; replaces the default words",
     )
+    parser.add_argument(
+        "--range",
+        dest="revision_range",
+        help="a git revision range, for example BASE..HEAD; also checks the"
+        " message of each commit in it",
+    )
+    parser.add_argument(
+        "--commit-pattern",
+        action="append",
+        dest="commit_patterns",
+        help="regex for a review word in a commit message; replaces the"
+        " default commit words",
+    )
     args = parser.parse_args(argv)
 
     patterns = compile_patterns(
@@ -199,7 +280,29 @@ def main(argv: list[str] | None = None) -> int:
         ) as error:
             errors.append(f"{path}: cannot check: {error}")
 
-    for message in errors:
+    commit_errors: list[str] = []
+    commits = 0
+    if args.revision_range:
+        commit_patterns = compile_patterns(
+            "",
+            list(COMMIT_REVIEW_PATTERNS)
+            if args.commit_patterns is None
+            else args.commit_patterns,
+        )
+        try:
+            messages = range_messages(args.revision_range)
+        except subprocess.CalledProcessError as error:
+            messages = []
+            commit_errors.append(
+                f"cannot read the commits of {args.revision_range}: {error.stderr.strip()}"
+            )
+        commits = len(messages)
+        for commit, message in messages:
+            commit_errors.extend(
+                str(match) for match in check_message(commit, message, commit_patterns)
+            )
+
+    for message in errors + commit_errors:
         print(f"error: {message}", file=sys.stderr)
     if errors:
         print(
@@ -207,8 +310,17 @@ def main(argv: list[str] | None = None) -> int:
             " and review history in the commit message or the PR.",
             file=sys.stderr,
         )
+    if commit_errors:
+        print(
+            "A commit message tells what changed and why. Put the review history"
+            " in the PR. To change a message, reword the commit.",
+            file=sys.stderr,
+        )
+    if errors or commit_errors:
         return 1
     print(f"checked {len(files)} file(s)")
+    if args.revision_range:
+        print(f"checked {commits} commit message(s)")
     return 0
 
 
