@@ -328,13 +328,16 @@ marker. For another file type, it fails.
 
 With `--range` (the action: `commits: true`), the check also reads the
 subject and the body of each commit message in a git revision range. It
-fails on words that tell how a review went: `round-1 reviews`, `re-review`,
-`review fixes`, `review findings`, `review notes`, `fold the ... review`,
-`address review`, `fold-in`, `should-fix`, `finding N`, and `hand-back`. The
-list is `COMMIT_REVIEW_PATTERNS` in the script, and the unit tests hold real
-messages that match and messages that must not. "review" alone does not
-match, so `add design-review skill` passes. Issue ids do not match: a commit
-message names its issue. A repo whose work is the review process itself
+fails on words that tell how a review went: `round-1 reviews`,
+`second-round review`, `review round`, `re-review`, `post-review`,
+`per review`, `review fixes`, `review findings`, `review notes`,
+`reviewer feedback`, `suggestions from code review`, `fold the ... review`,
+`address ... review` or `comments`, and `should-fix`. The list is
+`COMMIT_REVIEW_PATTERNS` in the script, and the unit tests hold real
+messages that match and messages that must not. Each pattern needs a review
+word, so `round 4 corners of the lid`, `fold in the flap`, and
+`add design-review skill` pass. Issue ids do not match: a commit message
+names its issue. A repo whose work is the review process itself
 uses these words for its subject; there, keep `commits` off, or give your
 own `commit-patterns`.
 

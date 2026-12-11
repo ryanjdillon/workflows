@@ -46,7 +46,7 @@
     {
       packages = forAllSystems (pkgs: {
         check-instructions = package pkgs "check-instructions" { };
-        check-process-noise = package pkgs "check-process-noise" { };
+        check-process-noise = package pkgs "check-process-noise" { inputs = [ pkgs.git ]; };
         check-commit-facts = package pkgs "check-commit-facts" { };
         check-skills = package pkgs "check-skills" { };
         check-conventional-commits = package pkgs "check-conventional-commits" { };
